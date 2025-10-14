@@ -18,9 +18,9 @@ const uint8_t triangle_frag[] =
 #embed "triangle.frag.spv"
 };
 
-const uint8_t cubin_data[] =
+const uint8_t fatbin_data[] =
 {
-#embed "frog.cubin"
+#embed "frog.fatbin"
 };
 
 uint32_t findMemoryType(VkPhysicalDevice physDev, uint32_t typeFilter, VkMemoryPropertyFlags props) {
@@ -496,8 +496,8 @@ int main() {
     VkCuModuleCreateInfoNVX cuModuleInfo = {
         .sType = VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX,
         .pNext = &cuModuleTexturingModeInfo,
-        .dataSize = sizeof(cubin_data),
-        .pData = cubin_data,
+        .dataSize = sizeof(fatbin_data),
+        .pData = fatbin_data,
     };
     vk_check(vkCreateCuModuleNVX(device, &cuModuleInfo, NULL, &cuModule));
     assert(cuModule != VK_NULL_HANDLE);

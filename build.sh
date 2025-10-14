@@ -1,7 +1,7 @@
 #!/bin/bash
 
-nvcc -O3 --cubin frog.cu 
-nvdisasm frog.cubin > frog.cubin.disasm
+nvcc -O3 --gpu-architecture=all-major --fatbin frog.cu
+cuobjdump --dump-sass frog.fatbin > frog.fatbin.disasm
 
 glslang -V triangle.vert -o triangle.vert.spv
 glslang -V triangle.frag -o triangle.frag.spv
