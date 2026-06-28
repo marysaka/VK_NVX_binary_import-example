@@ -1,6 +1,8 @@
 #!/bin/bash
 
-nvcc --ptxas-options="-disable-optimizer-consts -uumn" -O3 --gpu-architecture=all-major --fatbin frog.cu
+export NVCC_CCBIN='g++-15'
+
+nvcc --ptxas-options="-disable-optimizer-consts -uumn" --prec-div=false -O3 --gpu-architecture=all-major --fatbin frog.cu
 cuobjdump --dump-sass frog.fatbin > frog.fatbin.disasm
 
 glslang -V triangle.vert -o triangle.vert.spv

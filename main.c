@@ -3,10 +3,13 @@
 #include "volk.h"
 #include <GLFW/glfw3.h>
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+
+#include <vulkan/vulkan_core.h>
 
 const uint8_t triangle_vert[] =
 {
@@ -170,19 +173,20 @@ int main() {
     VkSurfaceFormatKHR surfFmt = surfFmts[idx];
     free(surfFmts);
 
-    VkExtent2D currentExtent = surfCaps.currentExtent;
-    if (currentExtent.width == UINT32_MAX) {
-        currentExtent.width = WIDTH;
-        currentExtent.height = HEIGHT;
+    if (surfCaps.currentExtent.width == UINT32_MAX) {
+        surfCaps.currentExtent.width = WIDTH;
+        surfCaps.currentExtent.height = HEIGHT;
     }
-    
+
+    VkExtent2D renderExtent = { 128, 128 };
+
     VkSwapchainCreateInfoKHR swapInfo = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .surface = surface,
         .minImageCount = surfCaps.minImageCount + 1,
         .imageFormat = surfFmt.format,
         .imageColorSpace = surfFmt.colorSpace,
-        .imageExtent = currentExtent,
+        .imageExtent = surfCaps.currentExtent,
         .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -208,7 +212,7 @@ int main() {
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = VK_IMAGE_TYPE_2D,
             .format = surfFmt.format,
-            .extent = {currentExtent.width, currentExtent.height, 1},
+            .extent = {renderExtent.width, renderExtent.height, 1},
             .mipLevels = 1,
             .arrayLayers = 1,
             .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -250,14 +254,13 @@ int main() {
     VkImageView cudaOutImgView;
     {
         VkFormat cudaFormat = surfFmt.format;
-        //cudaFormat = VK_FORMAT_B8G8R8A8_UNORM;
 
         // Create temporary cuda output image
         VkImageCreateInfo imgInfo = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = VK_IMAGE_TYPE_2D,
             .format = cudaFormat,
-            .extent = {currentExtent.width, currentExtent.height, 1},
+            .extent = {surfCaps.currentExtent.width, surfCaps.currentExtent.height, 1},
             .mipLevels = 1,
             .arrayLayers = 1,
             .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -381,8 +384,8 @@ int main() {
         .primitiveRestartEnable = VK_FALSE
     };
     
-    VkViewport viewport = {0, 0, currentExtent.width, currentExtent.height, 0, 1};
-    VkRect2D scissor = {0, 0, currentExtent.width, currentExtent.height};
+    VkViewport viewport = {0, 0, renderExtent.width, renderExtent.height, 0, 1};
+    VkRect2D scissor = {0, 0, renderExtent.width, renderExtent.height};
     
     VkPipelineViewportStateCreateInfo viewportState = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
@@ -452,8 +455,8 @@ int main() {
         .renderPass = renderPass,
         .attachmentCount = 1,
         .pAttachments = &renderImgView,
-        .width = currentExtent.width,
-        .height = currentExtent.height,
+        .width = renderExtent.width,
+        .height = renderExtent.height,
         .layers = 1
     };
     
@@ -511,6 +514,32 @@ int main() {
     };
     vk_check(vkCreateSampler(device, &samplerInfo, NULL, &sampler));
 
+    VkSampler lastLeakedSampler;
+    // Leak samplers here to ensure the texture handle doesn't match the sampler and test what texmode is expected
+    for (int i = 0; i < 10; i++)
+        vk_check(vkCreateSampler(device, &samplerInfo, NULL, &lastLeakedSampler));
+
+    VkSampler cudaSampler;
+    VkSamplerCreateInfo cudaSamplerInfo = {
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = VK_FILTER_LINEAR,
+        .minFilter = VK_FILTER_LINEAR,
+        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        .mipLodBias = 0.0f,
+        .anisotropyEnable = false,
+        .maxAnisotropy = 0.0f,
+        .compareEnable = false,
+        .minLod = -16.0f,
+        .maxLod = 16.0f,
+    };
+
+    vk_check(vkCreateSampler(device, &cudaSamplerInfo, NULL, &cudaSampler));
+    for (int i = 0; i < 10; i++)
+        vk_check(vkCreateSampler(device, &cudaSamplerInfo, NULL, &lastLeakedSampler));
+
     // Cubin bits and bobs
     VkCuModuleNVX cuModule = VK_NULL_HANDLE;
     VkCuFunctionNVX cuFunction = VK_NULL_HANDLE;
@@ -547,6 +576,7 @@ int main() {
     };
     cuInputImageHandle = vkGetImageViewHandle64NVX(device, &cuInputImageHandleInfo);
     assert(cuInputImageHandle != 0);
+    fprintf(stderr, "cuInputImageHandle = %lx\n", cuInputImageHandle);
 
     VkImageViewHandleInfoNVX cuOutputImageHandleInfo = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_HANDLE_INFO_NVX,
@@ -555,6 +585,7 @@ int main() {
     };
     cuOutputImageHandle = vkGetImageViewHandle64NVX(device, &cuOutputImageHandleInfo);
     assert(cuOutputImageHandle != 0);
+    fprintf(stderr, "cuOutputImageHandle = %lx\n", cuOutputImageHandle);
 
     // We don't use this, I don't know how one would use this.
     VkImageViewAddressPropertiesNVX cuOutputImageAddressProperties = {
@@ -585,7 +616,7 @@ int main() {
             .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
             .renderPass = renderPass,
             .framebuffer = fb,
-            .renderArea = {{0, 0}, currentExtent},
+            .renderArea = {{0, 0}, renderExtent},
             .clearValueCount = 1,
             .pClearValues = &clearColor
         };
@@ -629,8 +660,8 @@ int main() {
 
             params[0].u64 = cuOutputImageHandle;
             params[1].u64 = cuInputImageHandle;
-            params[2].u32 = WIDTH;
-            params[3].u32 = HEIGHT;
+            params[2].u32 = renderExtent.width;
+            params[3].u32 = renderExtent.height;
 
             const void *const pparams[4] =
             {
@@ -685,7 +716,7 @@ int main() {
             .srcOffset = {0, 0, 0},
             .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
             .dstOffset = {0, 0, 0},
-            .extent = {currentExtent.width, currentExtent.height, 1}
+            .extent = {surfCaps.currentExtent.width, surfCaps.currentExtent.height, 1}
         };
         
         vkCmdCopyImage(cmdBuf, stagingImage, VK_IMAGE_LAYOUT_GENERAL,
