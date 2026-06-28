@@ -39,7 +39,7 @@ uint32_t findMemoryType(VkPhysicalDevice physDev, uint32_t typeFilter, VkMemoryP
 
 #define USE_CUBIN (1)
 
-#define vk_check(x) do { vr = x; if (vr != VK_SUCCESS) { fprintf(stderr, #x " failed! (VkResult %d 0x%x)\n", vr, vr); abort(); } } while(0)
+#define vk_check(x) do { vr = x; if (vr != VK_SUCCESS && vr != VK_SUBOPTIMAL_KHR) { fprintf(stderr, #x " failed! (VkResult %d 0x%x)\n", vr, vr); abort(); } } while(0)
 
 int main() {
     volkInitialize();
@@ -138,7 +138,36 @@ int main() {
     vk_check(vkGetPhysicalDeviceSurfaceFormatsKHR(physDev, surface, &fmtCount, NULL));
     VkSurfaceFormatKHR* surfFmts = malloc(fmtCount * sizeof(VkSurfaceFormatKHR));
     vk_check(vkGetPhysicalDeviceSurfaceFormatsKHR(physDev, surface, &fmtCount, surfFmts));
-    VkSurfaceFormatKHR surfFmt = surfFmts[0];
+
+    int idx = -1;
+    for (uint32_t i = 0; i < fmtCount; i++) {
+        VkPhysicalDeviceImageFormatInfo2 imageFormatInfo = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
+            .format = surfFmts[i].format,
+            .type = VK_IMAGE_TYPE_2D,
+            .tiling = VK_IMAGE_TILING_LINEAR,
+            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+            .flags = 0,
+        };
+        VkImageFormatProperties2 imageFormatPropertis = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
+        };
+
+        VkResult res = vkGetPhysicalDeviceImageFormatProperties2(physDev, &imageFormatInfo, &imageFormatPropertis);
+
+        if (res == VK_ERROR_FORMAT_NOT_SUPPORTED)
+            continue;
+
+        idx = i;
+        break;
+    }
+
+    if (idx == -1) {
+        fprintf(stderr, "Couldn't find a compatible surface format\n");
+        abort();
+    }
+
+    VkSurfaceFormatKHR surfFmt = surfFmts[idx];
     free(surfFmts);
 
     VkExtent2D currentExtent = surfCaps.currentExtent;
